@@ -2,7 +2,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import Index from "./pages/Index";
 import About from "./pages/About";
@@ -18,6 +18,11 @@ import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
 
+const RegisterRedirect = () => {
+  const { search } = useLocation();
+  return <Navigate to={`/join${search}`} replace />;
+};
+
 // App component with all providers properly nested
 const App = () => (
   <QueryClientProvider client={queryClient}>
@@ -31,6 +36,7 @@ const App = () => (
             <Route path="/about" element={<About />} />
             <Route path="/history" element={<History />} />
             <Route path="/join" element={<Join />} />
+            <Route path="/register" element={<RegisterRedirect />} />
             <Route path="/groups" element={<Groups />} />
             <Route path="/community" element={<Community />} />
             <Route path="/calendar" element={<Calendar />} />
