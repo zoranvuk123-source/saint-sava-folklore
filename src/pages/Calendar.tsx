@@ -2,7 +2,7 @@ import { useLanguage } from "@/contexts/LanguageContext";
 import Footer from "@/components/Footer";
 import Header from "@/components/Header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Calendar as CalendarIcon, Clock, MapPin, Download, ExternalLink, Heart } from "lucide-react";
+import { Calendar as CalendarIcon, Clock, MapPin, ExternalLink, Heart } from "lucide-react";
 import { Link } from "react-router-dom";
 import springFolkloramaFlyer from "@/assets/spring-folklorama-flyer.png";
 
@@ -159,15 +159,6 @@ const Calendar = () => {
                         <Heart className="w-4 h-4" />
                         {t("sponsorships.title")}
                       </Link>
-                      <a
-                        href="/sponsorship-letter.pdf"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
-                      >
-                        <Download className="w-4 h-4" />
-                        {t("sponsorships.download.letter")}
-                      </a>
                     </div>
                   )}
                 </CardContent>

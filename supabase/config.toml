@@ -1,1 +1,4 @@
 project_id = "bkiytiavdoikqyrjdazw"
+
+[functions.notify-sponsor-board]
+verify_jwt = false

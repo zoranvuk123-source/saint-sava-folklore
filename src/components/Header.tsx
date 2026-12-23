@@ -40,6 +40,7 @@ const Header = () => {
     { path: "/gallery", label: t("nav.gallery") },
     { path: "/community", label: t("nav.community") },
     { path: "/calendar", label: t("nav.calendar") },
+    { path: "/sponsorships", label: t("sponsorships.title") },
     { path: "/contact", label: t("nav.contact") },
   ];
 
@@ -58,12 +59,12 @@ const Header = () => {
         </Link>
 
         {/* Desktop Navigation */}
-        <div className="hidden lg:flex items-center gap-6">
+        <div className="hidden xl:flex items-center gap-4 2xl:gap-6">
           {navItems.map((item) => (
             <Link
               key={item.path}
               to={item.path}
-              className={`text-sm font-medium transition-colors hover:text-primary ${
+              className={`whitespace-nowrap text-sm font-medium transition-colors hover:text-primary ${
                 location.pathname === item.path
                   ? "text-primary"
                   : "text-muted-foreground"
@@ -120,7 +121,7 @@ const Header = () => {
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden h-12 w-12"
+          className="xl:hidden h-12 w-12"
           onClick={() => setIsOpen(!isOpen)}
         >
           {isOpen ? <X className="!h-8 !w-8" /> : <Menu className="!h-8 !w-8" />}
@@ -129,7 +130,7 @@ const Header = () => {
 
       {/* Mobile Navigation */}
       {isOpen && (
-        <div className="lg:hidden border-t bg-background">
+        <div className="xl:hidden border-t bg-background">
           <div className="container mx-auto px-4 py-4 flex flex-col gap-4">
             {navItems.map((item) => (
               <Link

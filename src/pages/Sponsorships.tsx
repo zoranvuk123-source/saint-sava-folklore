@@ -1,211 +1,209 @@
-import { useLanguage } from "@/contexts/LanguageContext";
-import Header from "@/components/Header";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarCheck, Check, Mail, Plus } from "lucide-react";
 import Footer from "@/components/Footer";
-import { Heart, Download, Calendar } from "lucide-react";
+import Header from "@/components/Header";
+import SponsorCalendar from "@/components/SponsorCalendar";
+import { useLanguage } from "@/contexts/LanguageContext";
+import { BOARD_EMAIL, book, BookingResult, COLOR, fetchCalendar, notifyBoard, PackageId, PRICE, Slot, Word, words } from "@/lib/sponsorship";
+import stagePhoto from "@/assets/sponsor-on-stage.jpg";
+import hallPhoto from "@/assets/sponsor-folklorama-hall.jpg";
+
+const EMPTY = { displayName: "", contactName: "", email: "", phone: "", message: "", website: "" };
+type Done = Extract<BookingResult, { ok: true }> & { notified: boolean; mail: string };
+const field = "mt-1 w-full rounded-md border border-[#C5CCD6] bg-white px-3 py-3 text-base text-[#22263F] focus:outline-none focus:ring-2 focus:ring-[#0C4076]";
 
 const Sponsorships = () => {
-  const { t } = useLanguage();
+  const { language } = useLanguage();
+  const L = useMemo(() => words(language), [language]);
+  const { w } = L;
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [pkg, setPkg] = useState<PackageId | null>(null);
+  const [slotId, setSlotId] = useState<string | null>(null);
+  const [month, setMonth] = useState("2027-01");
+  const [form, setForm] = useState(EMPTY);
+  const [error, setError] = useState<Word | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<Done | null>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const packages = useRef<HTMLDivElement>(null);
+  const calendar = useRef<HTMLDivElement>(null);
 
-  const tiers = [
-    {
-      name: t("sponsorships.platinum.title"),
-      amount: "$2,500",
-      marketing: t("sponsorships.platinum.marketing"),
-      experience: t("sponsorships.platinum.experience"),
-      highlight: true,
-    },
-    {
-      name: t("sponsorships.gold.title"),
-      amount: "$1,500",
-      marketing: t("sponsorships.gold.marketing"),
-      experience: t("sponsorships.gold.experience"),
-    },
-    {
-      name: t("sponsorships.silver.title"),
-      amount: "$1,000",
-      marketing: t("sponsorships.silver.marketing"),
-      experience: t("sponsorships.silver.experience"),
-    },
-    {
-      name: t("sponsorships.bronze.title"),
-      amount: "$500",
-      marketing: t("sponsorships.bronze.marketing"),
-      experience: t("sponsorships.bronze.experience"),
-    },
-  ];
+  const load = useCallback(async () => {
+    try {
+      const data = await fetchCalendar();
+      setSlots(data); setFailed(false);
+      return data;
+    } catch { setFailed(true); return null; }
+  }, []);
+  useEffect(() => {
+    load().then((d) => { const first = d?.find((s) => s.bookable); if (first) setMonth(first.date.slice(0, 7)); });
+  }, [load]);
+
+  const slot = slots?.find((s) => s.id === slotId) ?? null;
+  const go = (r: React.RefObject<HTMLElement>) =>
+    setTimeout(() => r.current?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }), 60);
+  const matches = (p: PackageId, s: Slot) => (p === "practice") === (s.kind === "practice");
+
+  const choosePackage = (p: PackageId) => {
+    setPkg(p); setDone(null); setError(null);
+    if (slot && !matches(p, slot)) setSlotId(null);
+    go(flow);
+  };
+  const pickSlot = (s: Slot) => {
+    setSlotId(s.id); setDone(null); setError(null); setMonth(s.date.slice(0, 7));
+    if (s.kind === "practice") setPkg("practice");
+    if (s.kind === "event" && (!pkg || pkg === "practice")) { setPkg(null); go(packages); } else go(flow);
+  };
+  const openFor = pkg ? slots?.filter((s) => s.bookable && matches(pkg, s)) ?? [] : [];
+  const slotName = (s: Slot) => (s.kind === "event" ? w(s.event_key!) : w("practice"));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pkg || !slot || busy) return;
+    if (form.displayName.trim().length < 2) return setError("err_name");
+    if (form.contactName.trim().length < 2) return setError("err_contact");
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(form.email.trim())) return setError("err_email");
+    setBusy(true); setError(null);
+    try {
+      const r = await book({ ...form, package: pkg, slotId: slot.id, language });
+      if (r.ok === false) {
+        setError(({ taken: "err_taken", limit: "err_limit", name: "err_name", contact: "err_contact", email: "err_email" } as Record<string, Word>)[r.error] ?? "err_other");
+        if (r.error === "taken") { setSlotId(null); await load(); }
+        return;
+      }
+      const lines = [`Package: ${words("en").pkg(r.package)} ($${r.amount})`, `Date: ${words("en").date(r.date)}`, `Sponsor: ${r.name}`, `Contact: ${form.contactName}`, `Email: ${form.email}`, form.phone && `Phone: ${form.phone}`, form.message && `Message: ${form.message}`].filter(Boolean).join("\n");
+      const mail = `mailto:${BOARD_EMAIL}?subject=${encodeURIComponent(`New sponsor: ${r.name}, ${r.date}`)}&body=${encodeURIComponent(lines)}`;
+      const [notified] = await Promise.all([notifyBoard(r.id), load()]);
+      setDone({ ...r, notified, mail }); setMonth(r.date.slice(0, 7)); setForm(EMPTY); setPkg(null); setSlotId(null); go(flow);
+    } catch { setError("err_other"); } finally { setBusy(false); }
+  };
+
+  const card = (p: PackageId) => {
+    const on = pkg === p;
+    return (
+      <button key={p} type="button" aria-pressed={on} onClick={() => choosePackage(p)} style={{ borderTopColor: COLOR[p] }}
+        className={`flex h-full w-full flex-col border-t-[6px] bg-[#F5F7F9] p-5 text-left transition-shadow hover:shadow-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0C4076] ${on ? "shadow-lg ring-2 ring-[#0C4076]" : ""}`}>
+        {p !== "practice" && <span className="text-xs font-bold uppercase tracking-[.14em]" style={{ color: COLOR[p] }}>{w(p as Word)}</span>}
+        <span className="mt-1 text-4xl font-extrabold tracking-tight text-[#0C4076]">{L.money(PRICE[p])}</span>
+        <span className="mb-3 text-sm text-[#3F4A5A]">{p === "practice" ? w("perPractice") : w("perEvent")}</span>
+        <span className="flex flex-col gap-2 text-sm text-[#1A1A1A]">
+          {L.benefits(p).map((b) => (
+            <span key={b.text} className={`grid grid-cols-[18px_minmax(0,1fr)] gap-1 ${b.plus ? "font-semibold text-[#0C4076]" : ""}`}>
+              {b.plus ? <Plus className="mt-0.5 h-4 w-4" aria-hidden /> : <Check className="mt-0.5 h-4 w-4 text-[#C6363C]" aria-hidden />}{b.text}
+            </span>
+          ))}
+        </span>
+        {p === "practice" && <span className="mt-4 text-sm italic text-[#3F4A5A]">{w("ideal")}</span>}
+        <span className="mt-auto pt-5"><span className={`flex items-center justify-center gap-2 rounded-md border-2 border-[#0C4076] px-3 py-2.5 text-sm font-bold ${on ? "bg-[#0C4076] text-white" : "bg-white text-[#0C4076]"}`}>{on && <Check className="h-4 w-4" aria-hidden />}{on ? w("chosen") : w("choose")}</span></span>
+      </button>
+    );
+  };
+  const step = (n: number, text: string) => (
+    <h2 className="flex items-center gap-3 text-2xl font-bold text-[#0C4076]"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#0C4076] text-base text-white">{n}</span>{text}</h2>
+  );
+  const kick = "text-xs font-bold uppercase tracking-[.12em] text-[#C6363C]";
+  const named = slots?.flatMap((s) => s.sponsors.map((p) => ({ ...p, s }))) ?? [];
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="flex min-h-screen flex-col bg-white text-[#22263F]">
       <Header />
-      
-      <main className="flex-1 pt-24 pb-16">
-        {/* Hero Section */}
-        <div className="container mx-auto px-6 md:px-8 max-w-6xl mb-20">
-          <div className="text-center space-y-6 animate-fade-in">
-            <span className="text-sm uppercase tracking-widest text-muted-foreground font-light">
-              {t("sponsorships.support")}
-            </span>
-            <h1 className="text-5xl md:text-7xl font-bold leading-tight">
-              {t("sponsorships.title")}
-            </h1>
-            <div className="w-24 h-1 bg-primary mx-auto"></div>
-            <p className="text-xl md:text-2xl text-muted-foreground max-w-3xl mx-auto font-light leading-relaxed">
-              {t("sponsorships.subtitle")}
-            </p>
-          </div>
+      <main className="container mx-auto max-w-6xl flex-1 px-4 pb-16 pt-10 md:px-8">
+        <p className={kick}>{w("kicker")}</p>
+        <h1 className="mt-2 text-4xl font-extrabold leading-tight text-[#0C4076] md:text-6xl">{w("h1")}</h1>
+        <p className="mt-3 max-w-2xl text-lg italic leading-relaxed">{w("intro")}</p>
+        <button type="button" onClick={() => go(calendar)} className="mt-4 inline-flex items-center gap-2 py-2 font-semibold text-[#0C4076] underline underline-offset-4"><CalendarCheck className="h-5 w-5" aria-hidden />{w("jump")}</button>
+        <div className="mt-6 grid gap-3 sm:grid-cols-[1.15fr_1fr]">
+          {([[stagePhoto, "photo1", "center 20%"], [hallPhoto, "photo2", "center 30%"]] as const).map(([src, k, pos]) => (
+            <figure key={k}><img src={src} alt={w(k)} className="h-48 w-full object-cover md:h-64" style={{ objectPosition: pos }} /><figcaption className="mt-1 text-sm text-[#3F4A5A]">{w(k)}</figcaption></figure>
+          ))}
         </div>
 
-        {/* Event Banner */}
-        <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-primary/10 py-10 mb-16">
-          <div className="container mx-auto px-6 md:px-8 max-w-4xl text-center">
-            <div className="flex items-center justify-center gap-2 mb-3">
-              <Calendar className="w-5 h-5 text-primary" />
-              <span className="text-sm font-semibold text-primary uppercase tracking-wider">
-                {t("sponsorships.event.date")}
-              </span>
-            </div>
-            <h2 className="text-2xl md:text-3xl font-bold mb-3">
-              {t("sponsorships.event.title")}
-            </h2>
-            <p className="text-muted-foreground max-w-2xl mx-auto">
-              {t("sponsorships.event.description")}
-            </p>
-          </div>
-        </div>
-
-        {/* Thank You Section */}
-        <div className="bg-gradient-to-br from-primary/5 to-secondary/5 py-16 mb-20">
-          <div className="container mx-auto px-6 md:px-8 max-w-4xl">
-            <div className="flex items-center justify-center mb-8">
-              <Heart className="w-12 h-12 text-primary fill-primary/20" />
-            </div>
-            <h2 className="text-3xl md:text-4xl font-bold text-center mb-6">
-              {t("sponsorships.thankyou.title")}
-            </h2>
-            <div className="prose prose-lg mx-auto text-center">
-              <p className="text-lg md:text-xl text-muted-foreground leading-relaxed mb-6">
-                {t("sponsorships.thankyou.message1")}
-              </p>
-              <p className="text-lg md:text-xl text-muted-foreground leading-relaxed">
-                {t("sponsorships.thankyou.message2")}
-              </p>
+        <section ref={packages} className="mt-12 scroll-mt-24">
+          {step(1, w("step1"))}
+          {slot && !pkg && <p className="mt-3 rounded-md bg-[#EAF1FA] p-3 font-semibold text-[#0C4076]">{slotName(slot)} · {L.date(slot.date)}</p>}
+          <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_3fr]">
+            <div className="flex flex-col gap-3"><p className={kick}>{w("practiceHead")}</p><div className="flex-1">{card("practice")}</div></div>
+            <div className="flex flex-col gap-3">
+              <p className={kick}>{w("eventHead")}<span className="mt-1 block text-sm font-normal normal-case tracking-normal text-[#3F4A5A]">{w("eventSub")}</span></p>
+              <div className="grid flex-1 gap-4 sm:grid-cols-3">{(["bronze", "silver", "gold"] as PackageId[]).map(card)}</div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div className="container mx-auto px-6 md:px-8 max-w-6xl">
-          {/* Partnership Table */}
-          <div className="mb-20">
-            <h2 className="text-3xl md:text-4xl font-bold text-center mb-4">
-              {t("sponsorships.levels.title")}
-            </h2>
-            <p className="text-center text-muted-foreground mb-12 text-lg">
-              {t("sponsorships.levels.subtitle")}
-            </p>
-
-            {/* Desktop Table */}
-            <div className="hidden md:block overflow-hidden rounded-lg border-2 border-border">
-              <table className="w-full">
-                <thead>
-                  <tr className="bg-primary text-primary-foreground">
-                    <th className="text-left px-6 py-4 font-semibold">{t("sponsorships.col.level")}</th>
-                    <th className="text-left px-6 py-4 font-semibold">{t("sponsorships.col.investment")}</th>
-                    <th className="text-left px-6 py-4 font-semibold">{t("sponsorships.col.marketing")}</th>
-                    <th className="text-left px-6 py-4 font-semibold">{t("sponsorships.col.experience")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tiers.map((tier, index) => (
-                    <tr
-                      key={index}
-                      className={`border-t border-border transition-colors hover:bg-muted/50 ${
-                        tier.highlight ? "bg-primary/5" : ""
-                      }`}
-                    >
-                      <td className="px-6 py-5 font-bold text-lg">{tier.name}</td>
-                      <td className="px-6 py-5 text-xl font-bold text-primary">{tier.amount}</td>
-                      <td className="px-6 py-5 text-sm text-muted-foreground leading-relaxed">{tier.marketing}</td>
-                      <td className="px-6 py-5 text-sm text-muted-foreground">{tier.experience}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <section ref={flow} className="mt-12 scroll-mt-24">
+          {done ? (
+            <div role="status" className="border-l-[6px] border-[#0C4076] bg-[#EAF1FA] p-6 md:p-8">
+              <h2 className="flex items-center gap-3 text-2xl font-bold text-[#0C4076]"><Check className="h-7 w-7 shrink-0" aria-hidden />{w("thanks")}</h2>
+              <p className="mt-3 text-lg"><b>{done.name}</b> · {L.pkg(done.package)} · {L.money(done.amount)}<br />{L.date(done.date)}</p>
+              <p className="mt-3">{done.notified ? w("notified") : w("saved")}</p>
+              <div className="mt-5 flex flex-wrap gap-3">
+                {!done.notified && <a href={done.mail} className="inline-flex items-center gap-2 rounded-md bg-[#C6363C] px-5 py-3 font-bold text-white"><Mail className="h-5 w-5" aria-hidden />{w("mailBoard")}</a>}
+                <button type="button" onClick={() => go(calendar)} className="rounded-md border-2 border-[#0C4076] bg-white px-5 py-3 font-bold text-[#0C4076]">{w("seeCal")}</button>
+                <button type="button" onClick={() => { setDone(null); go(packages); }} className="px-3 py-3 font-semibold text-[#0C4076] underline underline-offset-4">{w("another")}</button>
+              </div>
             </div>
-
-            {/* Mobile Cards */}
-            <div className="md:hidden space-y-6">
-              {tiers.map((tier, index) => (
-                <div
-                  key={index}
-                  className={`rounded-lg border-2 p-6 space-y-3 ${
-                    tier.highlight ? "border-primary bg-primary/5" : "border-border"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xl font-bold">{tier.name}</h3>
-                    <span className="text-2xl font-bold text-primary">{tier.amount}</span>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                      {t("sponsorships.col.marketing")}
-                    </p>
-                    <p className="text-sm text-muted-foreground">{tier.marketing}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                      {t("sponsorships.col.experience")}
-                    </p>
-                    <p className="text-sm text-muted-foreground">{tier.experience}</p>
-                  </div>
+          ) : (
+            <>
+              {step(2, w("step2"))}
+              {!pkg ? <p className="mt-3 text-[#3F4A5A]">{w("step2wait")}</p> : slot ? (
+                <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-lg"><b>{L.date(slot.date)}</b><span>{slotName(slot)}{slot.start && `, ${L.time(slot.start, slot.end!)}`}</span><button type="button" onClick={() => { setSlotId(null); go(calendar); }} className="py-2 font-semibold text-[#0C4076] underline underline-offset-4">{w("change")}</button></p>
+              ) : openFor.length === 0 && slots ? <p className="mt-3">{w("noneOpen")}</p> : (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button type="button" disabled={!openFor.length} onClick={() => pickSlot(openFor[0])} className="rounded-md bg-[#0C4076] px-5 py-3 font-bold text-white hover:bg-[#0a3560] disabled:opacity-40">{w("next")}</button>
+                  <button type="button" onClick={() => { if (openFor[0]) setMonth(openFor[0].date.slice(0, 7)); go(calendar); }} className="rounded-md border-2 border-[#0C4076] px-5 py-3 font-bold text-[#0C4076] hover:bg-[#EAF1FA]">{w("pick")}</button>
                 </div>
-              ))}
-            </div>
-          </div>
+              )}
+              {error === "err_taken" && !slot && <p role="alert" className="mt-4 rounded-md bg-[#FDF1F1] p-3 font-semibold text-[#A3262C]">{w("err_taken")}</p>}
+              {pkg && slot && (
+                <form onSubmit={submit} noValidate className="mt-10 grid gap-8 lg:grid-cols-[1.6fr_1fr]">
+                  <div>
+                    {step(3, w("step3"))}
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <label className="font-semibold sm:col-span-2">{w("name")}<input required maxLength={60} autoComplete="organization" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} className={field} /><span className="mt-1 block text-sm font-normal text-[#3F4A5A]">{w("nameHint")}</span></label>
+                      <label className="font-semibold">{w("contact")}<input required maxLength={80} autoComplete="name" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} className={field} /></label>
+                      <label className="font-semibold">{w("email")}<input required type="email" maxLength={200} autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={field} /></label>
+                      <label className="font-semibold">{w("phone")}<input type="tel" maxLength={40} autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={field} /></label>
+                      <label className="font-semibold sm:col-span-2">{w("message")}<textarea rows={3} maxLength={500} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className={field} /></label>
+                      <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} className="absolute -left-[9999px] h-0 w-0" />
+                    </div>
+                  </div>
+                  <aside className="h-fit border-t-[6px] bg-[#F5F7F9] p-5" style={{ borderTopColor: COLOR[pkg] }}>
+                    <p className={kick}>{w("summary")}</p>
+                    <p className="mt-2 text-xl font-bold text-[#0C4076]">{L.pkg(pkg)}</p>
+                    <p className="text-4xl font-extrabold text-[#0C4076]">{L.money(PRICE[pkg])}</p>
+                    <p className="mt-2">{slotName(slot)}<br />{L.date(slot.date)}</p>
+                    {error && <p role="alert" className="mt-4 rounded-md bg-[#FDF1F1] p-3 text-sm font-semibold text-[#A3262C]">{w(error)}</p>}
+                    <button type="submit" disabled={busy} className="mt-5 w-full rounded-md bg-[#C6363C] px-5 py-4 text-lg font-bold text-white hover:bg-[#ad2d33] disabled:opacity-60">{busy ? w("sending") : w("submit")}</button>
+                    <p className="mt-3 text-sm text-[#3F4A5A]">{w("noPay")}</p>
+                  </aside>
+                </form>
+              )}
+            </>
+          )}
+        </section>
 
-          {/* Download Letter Button */}
-          <div className="text-center mb-16">
-            <a
-              href="/sponsorship-letter.pdf"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-3 px-8 py-4 border-2 border-primary text-primary font-semibold rounded-md hover:bg-primary hover:text-primary-foreground transition-colors text-lg"
-            >
-              <Download className="w-5 h-5" />
-              {t("sponsorships.download.letter")}
-            </a>
-          </div>
-
-          {/* Call to Action */}
-          <div className="bg-primary text-primary-foreground rounded-lg p-12 md:p-16 text-center relative overflow-hidden">
-            <div className="absolute inset-0 opacity-10">
-              <div className="absolute inset-0 bg-gradient-to-br from-white/20 to-transparent"></div>
+        <section id="sponsor-calendar" ref={calendar} className="mt-14 scroll-mt-24 border-t pt-10">
+          <h2 className="text-3xl font-bold text-[#0C4076]">{w("calTitle")}</h2>
+          <p className="mb-6 mt-1 text-[#3F4A5A]">{w("calSub")}</p>
+          {slots ? <SponsorCalendar slots={slots} pkg={pkg} selectedId={slotId} month={month} onMonth={setMonth} onPick={pickSlot} w={L} /> : <p className="rounded-md bg-[#F5F7F9] p-6">{failed ? w("loadFail") : w("loading")}</p>}
+          {slots && (
+            <div className="mt-10">
+              <h3 className="text-xl font-bold text-[#0C4076]">{w("ourSponsors")}</h3>
+              {named.length === 0 ? <p className="mt-2 text-[#3F4A5A]">{w("beFirst")}</p> : (
+                <ul className="mt-3 grid gap-x-8 sm:grid-cols-2">{named.map((n, i) => <li key={i} className="border-b py-3"><b>{n.name}</b><span className="block text-sm text-[#3F4A5A]">{L.pkg(n.package)} · {n.s.kind === "event" ? `${slotName(n.s)}, ` : ""}{L.date(n.s.date)}</span></li>)}</ul>
+              )}
             </div>
-            <div className="relative z-10">
-              <h2 className="text-3xl md:text-4xl font-bold mb-6">
-                {t("sponsorships.cta.title")}
-              </h2>
-              <p className="text-lg md:text-xl mb-8 max-w-2xl mx-auto opacity-90">
-                {t("sponsorships.cta.description")}
-              </p>
-              <a
-                href="mailto:saintsavaoplenac@gmail.com?subject=Sponsorship Inquiry"
-                className="inline-flex items-center justify-center px-10 py-4 bg-background text-foreground font-semibold rounded-md hover:bg-background/90 transition-colors text-lg"
-              >
-                {t("sponsorships.cta.button")}
-              </a>
-            </div>
-          </div>
+          )}
+        </section>
 
-          {/* Tax Info */}
-          <div className="mt-12 text-center text-sm text-muted-foreground italic">
-            <p>{t("sponsorships.tax.info")}</p>
-          </div>
-        </div>
+        <section className="mt-14 grid gap-4 bg-[#0C4076] p-6 text-white md:grid-cols-[220px_minmax(0,1fr)] md:items-center md:p-8">
+          <h2 className="text-2xl font-extrabold">{w("ctaTitle")}</h2>
+          <div><p className="text-xs font-bold uppercase tracking-[.12em] text-[#F2A7AE]">{w("ctaKick")}</p><a href={`mailto:${BOARD_EMAIL}`} className="break-all text-xl font-bold underline-offset-4 hover:underline md:text-2xl">{BOARD_EMAIL}</a><p className="mt-1 text-sm">{w("ctaText")}</p></div>
+        </section>
       </main>
-
       <Footer />
     </div>
   );
 };
-
 export default Sponsorships;

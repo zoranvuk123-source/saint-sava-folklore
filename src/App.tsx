@@ -14,6 +14,7 @@ import Calendar from "./pages/Calendar";
 import Contact from "./pages/Contact";
 import Gallery from "./pages/Gallery";
 import Sponsorships from "./pages/Sponsorships";
+import SponsorBoard from "./pages/SponsorBoard";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -21,6 +22,11 @@ const queryClient = new QueryClient();
 const RegisterRedirect = () => {
   const { search } = useLocation();
   return <Navigate to={`/join${search}`} replace />;
+};
+
+const SponsorRedirect = () => {
+  const { search } = useLocation();
+  return <Navigate to={`/sponsorships${search}`} replace />;
 };
 
 // App component with all providers properly nested
@@ -43,6 +49,9 @@ const App = () => (
             <Route path="/contact" element={<Contact />} />
             <Route path="/gallery" element={<Gallery />} />
             <Route path="/sponsorships" element={<Sponsorships />} />
+            <Route path="/sponsor" element={<SponsorRedirect />} />
+            <Route path="/sponsors" element={<SponsorRedirect />} />
+            <Route path="/sponsor-board" element={<SponsorBoard />} />
             {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
             <Route path="*" element={<NotFound />} />
           </Routes>
